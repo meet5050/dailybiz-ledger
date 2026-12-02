@@ -5,7 +5,8 @@
   const DEFAULT_PURCHASE_PRICE = 18_000_000;
   const DEFAULT_DAILY_TAX = 5_000;
 
-  /** @typedef {{ date: string, status: 'open'|'closed', income: number, tax: number, expenses: number, notes: string }} DailyEntry */
+  /** @typedef {{ id: string, time: string, amount: number, note: string }} IncomeItem */
+  /** @typedef {{ date: string, status: 'open'|'closed', incomeItems: IncomeItem[], tax: number, taxPaid: boolean, expenses: number, notes: string }} DailyEntry */
   /** @typedef {{ id: string, name: string, purchasePrice: number, dailyTax: number, currency: string, entries: Record<string, DailyEntry> }} Business */
   /** @typedef {{ activeBusinessId: string, businesses: Business[] }} AppState */
 
@@ -17,6 +18,19 @@
     return `${y}-${m}-${day}`;
   };
 
+  const nowHHMM = () => {
+    const d = new Date();
+    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  };
+
+  const formatTime12 = (hhmm) => {
+    if (!hhmm || !hhmm.includes(':')) return hhmm || '—';
+    const [hRaw, mRaw] = hhmm.split(':').map(Number);
+    const period = hRaw >= 12 ? 'PM' : 'AM';
+    const h12 = hRaw % 12 === 0 ? 12 : hRaw % 12;
+    return `${h12}:${String(mRaw).padStart(2, '0')} ${period}`;
+  };
+
   const makeDefaultBusiness = () => ({
     id: 'biz-main',
     name: 'Main Business ($18M)',
@@ -26,15 +40,76 @@
     entries: {},
   });
 
+  function normalizeEntry(raw, fallbackDate, fallbackTax) {
+    if (!raw || typeof raw !== 'object') return null;
+    const date = raw.date || fallbackDate;
+    let incomeItems = [];
+    if (Array.isArray(raw.incomeItems)) {
+      incomeItems = raw.incomeItems
+        .map((item, idx) => ({
+          id: item.id || `inc-${date}-${idx}`,
+          time: item.time || '12:00',
+          amount: Math.max(0, Number(item.amount) || 0),
+          note: String(item.note || ''),
+        }))
+        .sort((a, b) => a.time.localeCompare(b.time));
+    } else if (Number(raw.income) > 0) {
+      incomeItems = [
+        {
+          id: `inc-${date}-migrated`,
+          time: '12:00',
+          amount: Number(raw.income),
+          note: 'Daily income',
+        },
+      ];
+    }
+
+    return {
+      date,
+      status: raw.status === 'closed' ? 'closed' : 'open',
+      incomeItems,
+      tax: raw.tax !== undefined ? Math.max(0, Number(raw.tax) || 0) : fallbackTax,
+      taxPaid: raw.taxPaid !== undefined ? Boolean(raw.taxPaid) : true,
+      expenses: Math.max(0, Number(raw.expenses) || 0),
+      notes: String(raw.notes || ''),
+    };
+  }
+
+  function normalizeState(parsed) {
+    if (!parsed || !Array.isArray(parsed.businesses) || parsed.businesses.length === 0) {
+      const def = makeDefaultBusiness();
+      return { activeBusinessId: def.id, businesses: [def] };
+    }
+    const businesses = parsed.businesses.map((b) => {
+      const dailyTax = b.dailyTax !== undefined ? Math.max(0, Number(b.dailyTax) || 0) : DEFAULT_DAILY_TAX;
+      const entries = {};
+      if (b.entries && typeof b.entries === 'object') {
+        for (const [k, v] of Object.entries(b.entries)) {
+          const norm = normalizeEntry(v, k, dailyTax);
+          if (norm) entries[k] = norm;
+        }
+      }
+      return {
+        id: b.id || `biz-${Date.now()}`,
+        name: b.name || 'My Business',
+        purchasePrice: b.purchasePrice !== undefined ? Math.max(0, Number(b.purchasePrice) || 0) : DEFAULT_PURCHASE_PRICE,
+        dailyTax,
+        currency: b.currency || '$',
+        entries,
+      };
+    });
+    const activeId = businesses.some((b) => b.id === parsed.activeBusinessId)
+      ? parsed.activeBusinessId
+      : businesses[0].id;
+    return { activeBusinessId: activeId, businesses };
+  }
+
   /** @returns {AppState} */
   function loadState() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed && Array.isArray(parsed.businesses) && parsed.businesses.length > 0) {
-          return parsed;
-        }
+        return normalizeState(JSON.parse(raw));
       }
     } catch {
       // Fall back to fresh state if storage is corrupt
@@ -48,9 +123,9 @@
   let selectedDate = todayISO();
   let calendarCursor = (() => {
     const [y, m] = selectedDate.split('-').map(Number);
-    return { year: y, month: m - 1 }; // 0-indexed month
+    return { year: y, month: m - 1 };
   })();
-  let businessModalMode = 'edit'; // 'edit' | 'add'
+  let businessModalMode = 'edit';
 
   const saveState = () => {
     try {
@@ -64,6 +139,13 @@
   const activeBusiness = () => {
     return state.businesses.find((b) => b.id === state.activeBusinessId) || state.businesses[0];
   };
+
+  const entryTotalIncome = (entry) => {
+    if (!entry || !Array.isArray(entry.incomeItems)) return 0;
+    return entry.incomeItems.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
+  };
+
+  const calcNet = (entry) => entryTotalIncome(entry) - (entry.tax || 0) - (entry.expenses || 0);
 
   // DOM helpers
   const $ = (id) => document.getElementById(id);
@@ -98,11 +180,19 @@
     todayBtn: $('todayBtn'),
     entryDate: $('entryDate'),
     entryStatus: $('entryStatus'),
-    entryIncome: $('entryIncome'),
+    dayIncomeCountLabel: $('dayIncomeCountLabel'),
+    incomeTime: $('incomeTime'),
+    nowTimeBtn: $('nowTimeBtn'),
+    incomeAmount: $('incomeAmount'),
+    incomeItemNote: $('incomeItemNote'),
+    addIncomeBtn: $('addIncomeBtn'),
+    incomeItemsList: $('incomeItemsList'),
     entryTax: $('entryTax'),
+    entryTaxStatus: $('entryTaxStatus'),
     entryExpenses: $('entryExpenses'),
     entryNotes: $('entryNotes'),
     prevIncome: $('prevIncome'),
+    prevTaxState: $('prevTaxState'),
     prevTax: $('prevTax'),
     prevExpensesRow: $('prevExpensesRow'),
     prevExpenses: $('prevExpenses'),
@@ -160,8 +250,6 @@
     return `${sign}${currency}${Math.round(abs)}`;
   }
 
-  const calcNet = (entry) => entry.income - entry.tax - (entry.expenses || 0);
-
   function renderBusinessSelect() {
     els.businessSelect.innerHTML = '';
     for (const biz of state.businesses) {
@@ -185,19 +273,25 @@
 
     let totalIncome = 0;
     let totalTax = 0;
+    let totalTaxPaid = 0;
+    let totalTaxDue = 0;
     let totalExpenses = 0;
     let totalNetProfit = 0;
 
     for (const e of entries) {
-      totalIncome += e.income;
-      totalTax += e.tax;
+      totalIncome += entryTotalIncome(e);
+      totalTax += e.tax || 0;
+      if (e.taxPaid) {
+        totalTaxPaid += e.tax || 0;
+      } else {
+        totalTaxDue += e.tax || 0;
+      }
       totalExpenses += e.expenses || 0;
       totalNetProfit += calcNet(e);
     }
 
     const avgProfit = daysLogged > 0 ? totalNetProfit / daysLogged : 0;
 
-    // KPIs
     els.kpiNetProfit.textContent = formatMoney(totalNetProfit, cur, totalNetProfit > 0);
     els.kpiNetProfit.classList.toggle('text-profit', totalNetProfit > 0);
     els.kpiNetProfit.classList.toggle('text-loss', totalNetProfit < 0);
@@ -210,7 +304,10 @@
     els.kpiDaysLogged.textContent = `${daysLogged} ${daysLogged === 1 ? 'day' : 'days'} marked`;
 
     els.kpiTotalTax.textContent = formatMoney(totalTax, cur);
-    els.kpiDailyTaxLabel.textContent = `${formatMoney(biz.dailyTax, cur)} / day standard`;
+    els.kpiDailyTaxLabel.textContent =
+      totalTaxDue > 0
+        ? `Paid: ${formatMoney(totalTaxPaid, cur)} • Due: ${formatMoney(totalTaxDue, cur)}`
+        : `${formatMoney(biz.dailyTax, cur)} / day • All paid`;
 
     els.kpiAvgProfit.textContent = daysLogged > 0 ? formatMoney(avgProfit, cur, avgProfit > 0) : `${cur}0`;
     els.kpiAvgProfit.classList.toggle('text-profit', avgProfit > 0);
@@ -246,18 +343,83 @@
       const daysLeft = Math.ceil(remaining / avgProfit);
       const years = (daysLeft / 365).toFixed(1);
       els.roiEtaBadge.textContent =
-        daysLeft > 365 ? `Est. Payback: ~${years} yrs (${daysLeft.toLocaleString()} days)` : `Est. Payback: ~${daysLeft} days`;
+        daysLeft > 365
+          ? `Est. Payback: ~${years} yrs (${daysLeft.toLocaleString()} days)`
+          : `Est. Payback: ~${daysLeft} days`;
+    }
+  }
+
+  function renderIncomeItemsList(dateStr) {
+    const biz = activeBusiness();
+    const cur = biz.currency || '$';
+    const entry = biz.entries[dateStr];
+    const items = entry ? entry.incomeItems : [];
+
+    els.dayIncomeCountLabel.textContent = `${items.length} ${items.length === 1 ? 'entry' : 'entries'} (${formatMoney(entryTotalIncome(entry), cur)})`;
+    els.incomeItemsList.innerHTML = '';
+
+    if (items.length === 0) {
+      const empty = document.createElement('li');
+      empty.className = 'muted small';
+      empty.textContent = 'No timed income added for this date yet.';
+      els.incomeItemsList.appendChild(empty);
+      return;
+    }
+
+    for (const item of items) {
+      const li = document.createElement('li');
+      li.className = 'income-item-row';
+
+      const main = document.createElement('div');
+      main.className = 'income-item-main';
+
+      const timeSpan = document.createElement('span');
+      timeSpan.className = 'income-item-time';
+      timeSpan.textContent = formatTime12(item.time);
+      main.appendChild(timeSpan);
+
+      if (item.note) {
+        const noteSpan = document.createElement('span');
+        noteSpan.className = 'income-item-note';
+        noteSpan.textContent = item.note;
+        noteSpan.title = item.note;
+        main.appendChild(noteSpan);
+      }
+
+      const right = document.createElement('div');
+      right.className = 'income-item-right';
+
+      const amtSpan = document.createElement('span');
+      amtSpan.className = 'income-item-amt';
+      amtSpan.textContent = formatMoney(item.amount, cur, true);
+
+      const removeBtn = document.createElement('button');
+      removeBtn.type = 'button';
+      removeBtn.className = 'btn btn-danger-ghost btn-xs';
+      removeBtn.textContent = '×';
+      removeBtn.title = 'Remove this income entry';
+      removeBtn.addEventListener('click', () => removeIncomeItem(dateStr, item.id));
+
+      right.append(amtSpan, removeBtn);
+      li.append(main, right);
+      els.incomeItemsList.appendChild(li);
     }
   }
 
   function updateCalcPreview() {
-    const cur = activeBusiness().currency || '$';
-    const income = Number(els.entryIncome.value) || 0;
-    const tax = Number(els.entryTax.value) || 0;
-    const expenses = Number(els.entryExpenses.value) || 0;
+    const biz = activeBusiness();
+    const cur = biz.currency || '$';
+    const entry = biz.entries[selectedDate];
+    const savedIncome = entryTotalIncome(entry);
+    const pendingAmount = Math.max(0, Number(els.incomeAmount.value) || 0);
+    const income = savedIncome + pendingAmount;
+    const tax = Math.max(0, Number(els.entryTax.value) || 0);
+    const expenses = Math.max(0, Number(els.entryExpenses.value) || 0);
     const net = income - tax - expenses;
+    const isPaid = els.entryTaxStatus.value === 'paid';
 
     els.prevIncome.textContent = formatMoney(income, cur);
+    els.prevTaxState.textContent = isPaid ? '(Paid)' : '(Due)';
     els.prevTax.textContent = `-${formatMoney(tax, cur)}`;
     els.prevExpensesRow.hidden = expenses <= 0;
     els.prevExpenses.textContent = `-${formatMoney(expenses, cur)}`;
@@ -271,26 +433,93 @@
     const biz = activeBusiness();
     const existing = biz.entries[dateStr];
     els.entryDate.value = dateStr;
+    if (!els.incomeTime.value) {
+      els.incomeTime.value = nowHHMM();
+    }
 
     if (existing) {
       els.entryStatus.value = existing.status;
-      els.entryIncome.value = String(existing.income);
       els.entryTax.value = String(existing.tax);
+      els.entryTaxStatus.value = existing.taxPaid ? 'paid' : 'unpaid';
       els.entryExpenses.value = String(existing.expenses || 0);
       els.entryNotes.value = existing.notes || '';
-      els.saveEntryBtn.textContent = 'Update Daily Record';
+      els.saveEntryBtn.textContent = 'Update Day & Tax';
       els.deleteEntryBtn.hidden = false;
     } else {
       els.entryStatus.value = 'open';
-      els.entryIncome.value = '';
       els.entryTax.value = String(biz.dailyTax);
+      els.entryTaxStatus.value = 'paid';
       els.entryExpenses.value = '0';
       els.entryNotes.value = '';
-      els.saveEntryBtn.textContent = 'Save Daily Record';
+      els.saveEntryBtn.textContent = 'Save Day & Tax';
       els.deleteEntryBtn.hidden = true;
     }
 
+    renderIncomeItemsList(dateStr);
     updateCalcPreview();
+  }
+
+  function ensureDayEntry(dateStr) {
+    const biz = activeBusiness();
+    if (!biz.entries[dateStr]) {
+      biz.entries[dateStr] = {
+        date: dateStr,
+        status: els.entryStatus.value === 'closed' ? 'closed' : 'open',
+        incomeItems: [],
+        tax: Math.max(0, Number(els.entryTax.value) || biz.dailyTax),
+        taxPaid: els.entryTaxStatus.value === 'paid',
+        expenses: Math.max(0, Number(els.entryExpenses.value) || 0),
+        notes: els.entryNotes.value.trim(),
+      };
+    }
+    return biz.entries[dateStr];
+  }
+
+  function addTimedIncome() {
+    const amount = Number(els.incomeAmount.value);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      els.incomeAmount.focus();
+      return;
+    }
+
+    const dateStr = els.entryDate.value || selectedDate;
+    const time = els.incomeTime.value || nowHHMM();
+    const note = els.incomeItemNote.value.trim();
+
+    const entry = ensureDayEntry(dateStr);
+    entry.incomeItems.push({
+      id: `inc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      time,
+      amount,
+      note,
+    });
+    entry.incomeItems.sort((a, b) => a.time.localeCompare(b.time));
+    entry.tax = Math.max(0, Number(els.entryTax.value) || 0);
+    entry.taxPaid = els.entryTaxStatus.value === 'paid';
+    entry.expenses = Math.max(0, Number(els.entryExpenses.value) || 0);
+    entry.status = els.entryStatus.value === 'closed' ? 'closed' : 'open';
+    entry.notes = els.entryNotes.value.trim();
+
+    saveState();
+    els.incomeAmount.value = '';
+    els.incomeItemNote.value = '';
+    els.incomeTime.value = nowHHMM();
+
+    const [y, m] = dateStr.split('-').map(Number);
+    calendarCursor = { year: y, month: m - 1 };
+    loadDateIntoForm(dateStr);
+    renderAll();
+    els.incomeAmount.focus();
+  }
+
+  function removeIncomeItem(dateStr, itemId) {
+    const biz = activeBusiness();
+    const entry = biz.entries[dateStr];
+    if (!entry) return;
+    entry.incomeItems = entry.incomeItems.filter((item) => item.id !== itemId);
+    saveState();
+    loadDateIntoForm(dateStr);
+    renderAll();
   }
 
   function renderCalendar() {
@@ -337,14 +566,15 @@
       amt.className = 'cal-amt';
 
       if (entry) {
+        const dayInc = entryTotalIncome(entry);
         const net = calcNet(entry);
         monthDays += 1;
-        monthIncome += entry.income;
+        monthIncome += dayInc;
         monthNet += net;
         btn.classList.add(net >= 0 ? 'is-profit' : 'is-loss');
         amt.classList.add(net >= 0 ? 'text-profit' : 'text-loss');
         amt.textContent = formatCompact(net, cur);
-        btn.title = `${dateStr}: Income ${formatMoney(entry.income, cur)}, Tax ${formatMoney(entry.tax, cur)}, Net ${formatMoney(net, cur, true)}`;
+        btn.title = `${dateStr}: Income ${formatMoney(dayInc, cur)} (${entry.incomeItems.length} entries), Tax ${formatMoney(entry.tax, cur)} (${entry.taxPaid ? 'Paid' : 'Due'}), Net ${formatMoney(net, cur, true)}`;
       } else {
         amt.textContent = '—';
         amt.style.color = '#94a3b8';
@@ -403,7 +633,6 @@
     const span = Math.max(1, maxPos - minNeg);
     const zeroY = pad.top + (maxPos / span) * plotH;
 
-    // Zero baseline
     ctx.strokeStyle = '#cbd5e1';
     ctx.lineWidth = 1;
     ctx.beginPath();
@@ -432,12 +661,10 @@
       }
       ctx.fill();
 
-      // Amount label
       ctx.fillStyle = net >= 0 ? '#047857' : '#b91c1c';
       const labelY = net >= 0 ? Math.max(12, y - 5) : Math.min(height - 16, y + barH + 12);
       ctx.fillText(formatCompact(net, cur), cx, labelY);
 
-      // Date label (MM-DD)
       ctx.fillStyle = '#64748b';
       ctx.fillText(entry.date.slice(5), cx, height - 6);
     });
@@ -455,8 +682,10 @@
         const net = calcNet(e);
         if (outcomeFilter === 'profit' && net < 0) return false;
         if (outcomeFilter === 'loss' && net >= 0) return false;
+        if (outcomeFilter === 'tax_due' && e.taxPaid) return false;
         if (query) {
-          const hay = `${e.date} ${e.notes || ''} ${e.status}`.toLowerCase();
+          const itemNotes = e.incomeItems.map((i) => `${i.time} ${i.note}`).join(' ');
+          const hay = `${e.date} ${e.notes || ''} ${e.status} ${itemNotes}`.toLowerCase();
           if (!hay.includes(query)) return false;
         }
         return true;
@@ -470,12 +699,13 @@
 
     if (rows.length === 0) {
       els.ledgerBody.innerHTML =
-        '<tr><td colspan="8" class="empty-table">No matching daily entries. Mark today\'s business above to start.</td></tr>';
+        '<tr><td colspan="8" class="empty-table">No matching daily entries. Add timed income or mark daily tax above to start.</td></tr>';
       return;
     }
 
     els.ledgerBody.innerHTML = '';
     for (const e of rows) {
+      const dayInc = entryTotalIncome(e);
       const net = calcNet(e);
       const tr = document.createElement('tr');
 
@@ -490,11 +720,39 @@
 
       const tdInc = document.createElement('td');
       tdInc.className = 'num';
-      tdInc.textContent = formatMoney(e.income, cur);
+      tdInc.textContent = formatMoney(dayInc, cur);
+      if (e.incomeItems.length > 0) {
+        const sub = document.createElement('span');
+        sub.className = 'income-times-sub';
+        const previewTimes = e.incomeItems.slice(0, 2).map((i) => formatTime12(i.time)).join(', ');
+        sub.textContent =
+          e.incomeItems.length > 2
+            ? `${e.incomeItems.length} entries (${previewTimes}…)`
+            : `${e.incomeItems.length} ${e.incomeItems.length === 1 ? 'entry' : 'entries'} (${previewTimes})`;
+        tdInc.title = e.incomeItems
+          .map((i) => `${formatTime12(i.time)}: ${formatMoney(i.amount, cur)}${i.note ? ` — ${i.note}` : ''}`)
+          .join('\n');
+        tdInc.appendChild(sub);
+      }
 
       const tdTax = document.createElement('td');
       tdTax.className = 'num';
-      tdTax.textContent = formatMoney(e.tax, cur);
+      tdTax.append(document.createTextNode(formatMoney(e.tax, cur)));
+      const taxBtn = document.createElement('button');
+      taxBtn.type = 'button';
+      taxBtn.className = `tax-pill ${e.taxPaid ? 'tax-paid' : 'tax-due'}`;
+      taxBtn.textContent = e.taxPaid ? 'Paid' : 'Due';
+      taxBtn.title = 'Click to toggle Paid / Due';
+      taxBtn.addEventListener('click', () => {
+        e.taxPaid = !e.taxPaid;
+        saveState();
+        if (selectedDate === e.date) {
+          els.entryTaxStatus.value = e.taxPaid ? 'paid' : 'unpaid';
+          updateCalcPreview();
+        }
+        renderAll();
+      });
+      tdTax.appendChild(taxBtn);
 
       const tdExp = document.createElement('td');
       tdExp.className = 'num';
@@ -521,7 +779,7 @@
         calendarCursor = { year: y, month: m - 1 };
         loadDateIntoForm(e.date);
         renderCalendar();
-        els.entryIncome.focus();
+        els.incomeAmount.focus();
       });
 
       const delBtn = document.createElement('button');
@@ -558,19 +816,47 @@
   }
 
   // Event Handlers
+  els.addIncomeBtn.addEventListener('click', addTimedIncome);
+
+  [els.incomeAmount, els.incomeItemNote].forEach((input) => {
+    input.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        addTimedIncome();
+      }
+    });
+  });
+
+  els.nowTimeBtn.addEventListener('click', () => {
+    els.incomeTime.value = nowHHMM();
+  });
+
   els.dailyForm.addEventListener('submit', (ev) => {
     ev.preventDefault();
     const dateStr = els.entryDate.value;
     if (!dateStr) return;
 
-    const biz = activeBusiness();
-    const income = Math.max(0, Number(els.entryIncome.value) || 0);
-    const tax = Math.max(0, Number(els.entryTax.value) || 0);
-    const expenses = Math.max(0, Number(els.entryExpenses.value) || 0);
-    const status = els.entryStatus.value === 'closed' ? 'closed' : 'open';
-    const notes = els.entryNotes.value.trim();
+    const entry = ensureDayEntry(dateStr);
+    const pendingAmt = Number(els.incomeAmount.value);
+    if (Number.isFinite(pendingAmt) && pendingAmt > 0) {
+      entry.incomeItems.push({
+        id: `inc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        time: els.incomeTime.value || nowHHMM(),
+        amount: pendingAmt,
+        note: els.incomeItemNote.value.trim(),
+      });
+      entry.incomeItems.sort((a, b) => a.time.localeCompare(b.time));
+      els.incomeAmount.value = '';
+      els.incomeItemNote.value = '';
+      els.incomeTime.value = nowHHMM();
+    }
 
-    biz.entries[dateStr] = { date: dateStr, status, income, tax, expenses, notes };
+    entry.status = els.entryStatus.value === 'closed' ? 'closed' : 'open';
+    entry.tax = Math.max(0, Number(els.entryTax.value) || 0);
+    entry.taxPaid = els.entryTaxStatus.value === 'paid';
+    entry.expenses = Math.max(0, Number(els.entryExpenses.value) || 0);
+    entry.notes = els.entryNotes.value.trim();
+
     saveState();
 
     const [y, m] = dateStr.split('-').map(Number);
@@ -579,8 +865,9 @@
     renderAll();
   });
 
-  [els.entryIncome, els.entryTax, els.entryExpenses].forEach((input) => {
+  [els.incomeAmount, els.entryTax, els.entryExpenses, els.entryTaxStatus].forEach((input) => {
     input.addEventListener('input', updateCalcPreview);
+    input.addEventListener('change', updateCalcPreview);
   });
 
   els.entryDate.addEventListener('change', () => {
@@ -716,11 +1003,30 @@
   els.exportCsvBtn.addEventListener('click', () => {
     const biz = activeBusiness();
     const rows = Object.values(biz.entries).sort((a, b) => a.date.localeCompare(b.date));
-    const lines = [['Date', 'Status', 'Income', 'DailyTax', 'Expenses', 'NetProfit', 'Notes'].map(csvCell).join(',')];
+    const lines = [
+      ['Date', 'Status', 'TotalIncome', 'DailyTax', 'TaxStatus', 'Expenses', 'NetProfit', 'TimedIncomeEntries', 'Notes']
+        .map(csvCell)
+        .join(','),
+    ];
 
     for (const e of rows) {
+      const timedSummary = e.incomeItems
+        .map((i) => `${i.time}=${i.amount}${i.note ? ` (${i.note})` : ''}`)
+        .join('; ');
       lines.push(
-        [e.date, e.status, e.income, e.tax, e.expenses || 0, calcNet(e), e.notes || ''].map(csvCell).join(',')
+        [
+          e.date,
+          e.status,
+          entryTotalIncome(e),
+          e.tax,
+          e.taxPaid ? 'Paid' : 'Due',
+          e.expenses || 0,
+          calcNet(e),
+          timedSummary,
+          e.notes || '',
+        ]
+          .map(csvCell)
+          .join(',')
       );
     }
 
@@ -754,7 +1060,7 @@
         alert('Invalid backup file format.');
         return;
       }
-      state = parsed;
+      state = normalizeState(parsed);
       saveState();
       loadDateIntoForm(selectedDate);
       renderAll();
@@ -768,21 +1074,51 @@
   // Optional 7-day sample data button
   els.demoDataBtn.addEventListener('click', () => {
     const biz = activeBusiness();
-    const sampleIncomes = [18500, 21200, 4200, 24800, 19600, 27400, 22900];
+    const samples = [
+      [
+        { time: '09:30', amount: 8500, note: 'Morning shift' },
+        { time: '16:15', amount: 10000, note: 'Afternoon orders' },
+      ],
+      [
+        { time: '10:00', amount: 11200, note: 'Wholesale pickup' },
+        { time: '19:45', amount: 10000, note: 'Evening counter' },
+      ],
+      [{ time: '13:20', amount: 4200, note: 'Quiet mid-week' }],
+      [
+        { time: '09:15', amount: 12000, note: 'Morning batch' },
+        { time: '15:40', amount: 12800, note: 'Evening rush' },
+      ],
+      [{ time: '14:10', amount: 19600, note: 'Corporate order' }],
+      [
+        { time: '11:00', amount: 14400, note: 'Weekend open' },
+        { time: '20:30', amount: 13000, note: 'Night closing' },
+      ],
+      [
+        { time: '10:30', amount: 11900, note: 'Morning sales' },
+        { time: '17:50', amount: 11000, note: 'Afternoon sales' },
+      ],
+    ];
     const base = new Date();
     for (let i = 6; i >= 0; i--) {
       const real = new Date(base);
       real.setDate(base.getDate() - i);
       const iso = `${real.getFullYear()}-${String(real.getMonth() + 1).padStart(2, '0')}-${String(real.getDate()).padStart(2, '0')}`;
       if (!biz.entries[iso]) {
-        const inc = sampleIncomes[6 - i];
+        const items = samples[6 - i].map((s, idx) => ({
+          id: `demo-${iso}-${idx}`,
+          time: s.time,
+          amount: s.amount,
+          note: s.note,
+        }));
+        const total = items.reduce((sum, x) => sum + x.amount, 0);
         biz.entries[iso] = {
           date: iso,
           status: 'open',
-          income: inc,
+          incomeItems: items,
           tax: biz.dailyTax,
+          taxPaid: i !== 0,
           expenses: 0,
-          notes: inc < biz.dailyTax ? 'Slow day (sample)' : 'Normal trading day (sample)',
+          notes: total < biz.dailyTax ? 'Slow day (sample)' : 'Normal trading day (sample)',
         };
       }
     }
@@ -794,6 +1130,7 @@
   window.addEventListener('resize', renderChart);
 
   // Initialize
+  els.incomeTime.value = nowHHMM();
   loadDateIntoForm(selectedDate);
   renderAll();
 })();

@@ -53,9 +53,9 @@
       </article>
 
       <article class="kpi-card">
-        <div class="kpi-label">Total Tax Paid</div>
+        <div class="kpi-label">Total Daily Tax</div>
         <div class="kpi-value" id="kpiTotalTax">$0</div>
-        <div class="kpi-sub" id="kpiDailyTaxLabel">$5,000 / day standard</div>
+        <div class="kpi-sub" id="kpiDailyTaxLabel">$5,000 / day &bull; $0 due</div>
       </article>
 
       <article class="kpi-card">
@@ -88,10 +88,10 @@
 
     <!-- Main Two-Column Workspace -->
     <div class="main-grid">
-      <!-- Left: Daily Mark & Income Entry Form -->
+      <!-- Left: Daily Mark & Timed Income Entry -->
       <section class="card entry-card">
         <div class="card-header">
-          <h2 class="section-title">Mark Daily Business</h2>
+          <h2 class="section-title">Daily Business &amp; Tax</h2>
           <button type="button" id="todayBtn" class="btn btn-ghost btn-xs">Jump to Today</button>
         </div>
 
@@ -110,35 +110,67 @@
             </div>
           </div>
 
-          <div class="form-group">
-            <label for="entryIncome">Daily Income (<span class="currency-code">$</span>)</label>
-            <input type="number" id="entryIncome" step="any" min="0" placeholder="e.g. 12500" required>
+          <!-- Add Income with Time -->
+          <div class="timed-income-box">
+            <div class="timed-header">
+              <span class="timed-title">Add Income with Time</span>
+              <span class="muted small" id="dayIncomeCountLabel">0 entries today</span>
+            </div>
+            <div class="timed-inputs">
+              <div class="form-group">
+                <label for="incomeTime">Time</label>
+                <div class="time-row">
+                  <input type="time" id="incomeTime">
+                  <button type="button" id="nowTimeBtn" class="btn btn-ghost btn-xs" title="Set current time">Now</button>
+                </div>
+              </div>
+              <div class="form-group">
+                <label for="incomeAmount">Amount (<span class="currency-code">$</span>)</label>
+                <input type="number" id="incomeAmount" step="any" min="0" placeholder="e.g. 6500">
+              </div>
+            </div>
+            <div class="timed-note-row">
+              <input type="text" id="incomeItemNote" maxlength="100" placeholder="Note (e.g. Morning shift, Online order)">
+              <button type="button" id="addIncomeBtn" class="btn btn-primary btn-sm">+ Add Income</button>
+            </div>
+
+            <ul id="incomeItemsList" class="income-items-list" aria-label="Timestamped income entries"></ul>
           </div>
 
+          <!-- Daily Tax (Paid Daily) & Expenses -->
           <div class="form-row">
             <div class="form-group">
               <label for="entryTax">Daily Tax (<span class="currency-code">$</span>)</label>
               <input type="number" id="entryTax" step="any" min="0" value="5000" required>
             </div>
             <div class="form-group">
-              <label for="entryExpenses">Other Expenses (<span class="currency-code">$</span>)</label>
-              <input type="number" id="entryExpenses" step="any" min="0" value="0" placeholder="0">
+              <label for="entryTaxStatus">Daily Tax Payment</label>
+              <select id="entryTaxStatus">
+                <option value="paid">Paid</option>
+                <option value="unpaid">Due (Unpaid)</option>
+              </select>
             </div>
           </div>
 
-          <div class="form-group">
-            <label for="entryNotes">Notes (optional)</label>
-            <input type="text" id="entryNotes" maxlength="160" placeholder="Sales summary, events, remarks...">
+          <div class="form-row">
+            <div class="form-group">
+              <label for="entryExpenses">Other Expenses (<span class="currency-code">$</span>)</label>
+              <input type="number" id="entryExpenses" step="any" min="0" value="0" placeholder="0">
+            </div>
+            <div class="form-group">
+              <label for="entryNotes">Day Notes (optional)</label>
+              <input type="text" id="entryNotes" maxlength="160" placeholder="Overall day remarks...">
+            </div>
           </div>
 
           <!-- Live Calculation Preview -->
           <div class="calc-preview" id="calcPreview">
             <div class="calc-line">
-              <span>Income</span>
+              <span>Total Day Income</span>
               <span id="prevIncome">$0</span>
             </div>
             <div class="calc-line">
-              <span>Daily Tax</span>
+              <span>Daily Tax <em id="prevTaxState" class="tax-state-inline">(Paid)</em></span>
               <span id="prevTax">-$5,000</span>
             </div>
             <div class="calc-line" id="prevExpensesRow" hidden>
@@ -152,7 +184,7 @@
           </div>
 
           <div class="form-actions">
-            <button type="submit" class="btn btn-primary" id="saveEntryBtn">Save Daily Record</button>
+            <button type="submit" class="btn btn-primary" id="saveEntryBtn">Save Day &amp; Tax</button>
             <button type="button" class="btn btn-danger-ghost" id="deleteEntryBtn" hidden>Delete Day</button>
           </div>
         </form>
@@ -211,6 +243,7 @@
             <option value="all">All Days</option>
             <option value="profit">Profit Days Only</option>
             <option value="loss">Loss Days Only</option>
+            <option value="tax_due">Tax Due (Unpaid)</option>
           </select>
           <input type="search" id="searchNotes" class="text-input input-sm" placeholder="Search notes or date...">
           <button type="button" id="demoDataBtn" class="btn btn-ghost btn-sm" title="Add 7 sample days to preview">Load Demo Data</button>
@@ -233,7 +266,7 @@
           </thead>
           <tbody id="ledgerBody">
             <tr>
-              <td colspan="8" class="empty-table">No daily entries yet. Use "Mark Daily Business" to log today's income.</td>
+              <td colspan="8" class="empty-table">No daily entries yet. Add timed income or mark daily tax above to start.</td>
             </tr>
           </tbody>
         </table>
