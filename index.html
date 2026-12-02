@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>DailyBiz Ledger — Daily Profit, Tax &amp; $18M ROI Tracker</title>
+  <meta name="description" content="Track daily business income, $5,000 daily tax, net profit, and payback progress on an $18 Million business purchase.">
+  <link rel="icon" type="image/svg+xml" href="assets/icon.svg">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <img src="assets/icon.svg" alt="" class="brand-logo" width="36" height="36">
+        <div>
+          <h1>DailyBiz Ledger</h1>
+          <p class="subtitle">Daily Business Mark, Tax &amp; Investment Payback</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <div class="business-switcher">
+          <label for="businessSelect" class="sr-only">Active Business</label>
+          <select id="businessSelect" class="select-input" aria-label="Select business"></select>
+          <button type="button" id="addBusinessBtn" class="btn btn-secondary btn-sm" title="Add another business">+ Business</button>
+          <button type="button" id="editBusinessBtn" class="btn btn-ghost btn-sm" title="Business settings">Settings</button>
+        </div>
+        <div class="utility-actions">
+          <button type="button" id="exportCsvBtn" class="btn btn-secondary btn-sm">Export CSV</button>
+          <button type="button" id="backupBtn" class="btn btn-secondary btn-sm">Backup</button>
+          <label class="btn btn-secondary btn-sm file-btn" for="restoreInput">Restore
+            <input type="file" id="restoreInput" accept="application/json" hidden>
+          </label>
+          <button type="button" id="hostingHelpBtn" class="btn btn-ghost btn-sm">Free Hosting</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- $18M Investment & KPI Summary -->
+    <section class="kpi-grid" aria-label="Key Financial Metrics">
+      <article class="kpi-card kpi-highlight">
+        <div class="kpi-label">Net Profit (All Time)</div>
+        <div class="kpi-value" id="kpiNetProfit">$0</div>
+        <div class="kpi-sub" id="kpiNetProfitSub">After daily tax &amp; expenses</div>
+      </article>
+
+      <article class="kpi-card">
+        <div class="kpi-label">Gross Income (All Time)</div>
+        <div class="kpi-value" id="kpiTotalIncome">$0</div>
+        <div class="kpi-sub" id="kpiDaysLogged">0 days marked</div>
+      </article>
+
+      <article class="kpi-card">
+        <div class="kpi-label">Total Tax Paid</div>
+        <div class="kpi-value" id="kpiTotalTax">$0</div>
+        <div class="kpi-sub" id="kpiDailyTaxLabel">$5,000 / day standard</div>
+      </article>
+
+      <article class="kpi-card">
+        <div class="kpi-label">Avg Daily Net Profit</div>
+        <div class="kpi-value" id="kpiAvgProfit">$0</div>
+        <div class="kpi-sub" id="kpiBreakevenNote">Break-even income: $5,000/day</div>
+      </article>
+    </section>
+
+    <!-- $18 Million Payback Progress -->
+    <section class="card roi-card" aria-label="Investment Payback Progress">
+      <div class="roi-header">
+        <div>
+          <h2 class="section-title">Investment Payback Tracker</h2>
+          <p class="muted" id="roiHeadline">Purchase Price: $18,000,000 &bull; Remaining: $18,000,000</p>
+        </div>
+        <div class="roi-badges">
+          <span class="badge" id="roiPercentBadge">0.00% Recovered</span>
+          <span class="badge badge-outline" id="roiEtaBadge">Est. Payback: —</span>
+        </div>
+      </div>
+      <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="roiProgressTrack">
+        <div class="progress-fill" id="roiProgressFill" style="width: 0%"></div>
+      </div>
+      <div class="roi-footer">
+        <span id="roiRecoveredLabel">Recovered: $0</span>
+        <span id="roiTargetLabel">Target: $18,000,000</span>
+      </div>
+    </section>
+
+    <!-- Main Two-Column Workspace -->
+    <div class="main-grid">
+      <!-- Left: Daily Mark & Income Entry Form -->
+      <section class="card entry-card">
+        <div class="card-header">
+          <h2 class="section-title">Mark Daily Business</h2>
+          <button type="button" id="todayBtn" class="btn btn-ghost btn-xs">Jump to Today</button>
+        </div>
+
+        <form id="dailyForm" class="daily-form">
+          <div class="form-row">
+            <div class="form-group">
+              <label for="entryDate">Date</label>
+              <input type="date" id="entryDate" required>
+            </div>
+            <div class="form-group">
+              <label for="entryStatus">Business Status</label>
+              <select id="entryStatus">
+                <option value="open">Open / Operating</option>
+                <option value="closed">Closed</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label for="entryIncome">Daily Income (<span class="currency-code">$</span>)</label>
+            <input type="number" id="entryIncome" step="any" min="0" placeholder="e.g. 12500" required>
+          </div>
+
+          <div class="form-row">
+            <div class="form-group">
+              <label for="entryTax">Daily Tax (<span class="currency-code">$</span>)</label>
+              <input type="number" id="entryTax" step="any" min="0" value="5000" required>
+            </div>
+            <div class="form-group">
+              <label for="entryExpenses">Other Expenses (<span class="currency-code">$</span>)</label>
+              <input type="number" id="entryExpenses" step="any" min="0" value="0" placeholder="0">
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label for="entryNotes">Notes (optional)</label>
+            <input type="text" id="entryNotes" maxlength="160" placeholder="Sales summary, events, remarks...">
+          </div>
+
+          <!-- Live Calculation Preview -->
+          <div class="calc-preview" id="calcPreview">
+            <div class="calc-line">
+              <span>Income</span>
+              <span id="prevIncome">$0</span>
+            </div>
+            <div class="calc-line">
+              <span>Daily Tax</span>
+              <span id="prevTax">-$5,000</span>
+            </div>
+            <div class="calc-line" id="prevExpensesRow" hidden>
+              <span>Other Expenses</span>
+              <span id="prevExpenses">-$0</span>
+            </div>
+            <div class="calc-total">
+              <span>Daily Net Profit</span>
+              <strong id="prevNetProfit">-$5,000</strong>
+            </div>
+          </div>
+
+          <div class="form-actions">
+            <button type="submit" class="btn btn-primary" id="saveEntryBtn">Save Daily Record</button>
+            <button type="button" class="btn btn-danger-ghost" id="deleteEntryBtn" hidden>Delete Day</button>
+          </div>
+        </form>
+      </section>
+
+      <!-- Right: Monthly Calendar & Daily Profit Chart -->
+      <div class="right-stack">
+        <section class="card calendar-card">
+          <div class="card-header">
+            <div>
+              <h2 class="section-title">Daily Calendar</h2>
+              <p class="muted small" id="monthSummaryText">Click any date to mark or edit income</p>
+            </div>
+            <div class="month-nav">
+              <button type="button" id="prevMonthBtn" class="btn btn-ghost btn-xs" aria-label="Previous month">&larr;</button>
+              <span id="calendarMonthLabel" class="month-label">December 2026</span>
+              <button type="button" id="nextMonthBtn" class="btn btn-ghost btn-xs" aria-label="Next month">&rarr;</button>
+            </div>
+          </div>
+
+          <div class="calendar-weekdays">
+            <span>Sun</span><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span>
+          </div>
+          <div id="calendarGrid" class="calendar-grid"></div>
+          <div class="calendar-legend">
+            <span><i class="dot dot-profit"></i> Profit</span>
+            <span><i class="dot dot-loss"></i> Loss</span>
+            <span><i class="dot dot-empty"></i> Unmarked</span>
+          </div>
+        </section>
+
+        <section class="card chart-card">
+          <div class="card-header">
+            <div>
+              <h2 class="section-title">Recent Daily Profit Trend</h2>
+              <p class="muted small">Net profit after $5,000 daily tax (last 14 marked days)</p>
+            </div>
+          </div>
+          <div class="chart-wrap">
+            <canvas id="profitChart" height="190" aria-label="Daily profit trend chart"></canvas>
+            <div id="chartEmptyState" class="empty-state">Mark at least one day to see your profit chart.</div>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <!-- Daily Ledger History Table -->
+    <section class="card table-card">
+      <div class="card-header table-header">
+        <div>
+          <h2 class="section-title">Daily Ledger History</h2>
+          <p class="muted small" id="ledgerCountLabel">0 entries</p>
+        </div>
+        <div class="table-filters">
+          <select id="filterOutcome" class="select-input select-sm" aria-label="Filter by outcome">
+            <option value="all">All Days</option>
+            <option value="profit">Profit Days Only</option>
+            <option value="loss">Loss Days Only</option>
+          </select>
+          <input type="search" id="searchNotes" class="text-input input-sm" placeholder="Search notes or date...">
+          <button type="button" id="demoDataBtn" class="btn btn-ghost btn-sm" title="Add 7 sample days to preview">Load Demo Data</button>
+        </div>
+      </div>
+
+      <div class="table-responsive">
+        <table class="ledger-table">
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Status</th>
+              <th class="num">Income</th>
+              <th class="num">Daily Tax</th>
+              <th class="num">Expenses</th>
+              <th class="num">Net Profit</th>
+              <th>Notes</th>
+              <th class="actions-col">Actions</th>
+            </tr>
+          </thead>
+          <tbody id="ledgerBody">
+            <tr>
+              <td colspan="8" class="empty-table">No daily entries yet. Use "Mark Daily Business" to log today's income.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <!-- Business Settings / Add Business Modal -->
+  <dialog id="businessModal" class="modal">
+    <form id="businessForm" class="modal-content" method="dialog">
+      <div class="modal-header">
+        <h3 id="businessModalTitle">Business Settings</h3>
+        <button type="button" class="btn btn-ghost btn-xs" id="closeBusinessModal">&times;</button>
+      </div>
+      <div class="form-group">
+        <label for="bizName">Business Name</label>
+        <input type="text" id="bizName" required maxlength="80" placeholder="e.g. Main Business">
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label for="bizPurchasePrice">Purchase Price / Capital</label>
+          <input type="number" id="bizPurchasePrice" step="any" min="0" required>
+        </div>
+        <div class="form-group">
+          <label for="bizDailyTax">Default Daily Tax</label>
+          <input type="number" id="bizDailyTax" step="any" min="0" required>
+        </div>
+      </div>
+      <div class="form-group">
+        <label for="bizCurrency">Currency Symbol</label>
+        <input type="text" id="bizCurrency" maxlength="5" value="$" required>
+      </div>
+      <div class="modal-actions">
+        <button type="button" id="deleteBusinessBtn" class="btn btn-danger-ghost" hidden>Delete Business</button>
+        <div class="spacer"></div>
+        <button type="button" id="cancelBusinessModal" class="btn btn-secondary">Cancel</button>
+        <button type="submit" class="btn btn-primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Free Hosting Guide Modal -->
+  <dialog id="hostingModal" class="modal">
+    <div class="modal-content modal-wide">
+      <div class="modal-header">
+        <h3>Publish This Website with Free Hosting</h3>
+        <button type="button" class="btn btn-ghost btn-xs" id="closeHostingModal">&times;</button>
+      </div>
+      <div class="hosting-guide">
+        <p>This website is 100% static (HTML, CSS, JS) and requires <strong>no paid servers or databases</strong>. Data is saved privately in each browser's local storage, with CSV &amp; JSON export/restore built in.</p>
+        <ol>
+          <li><strong>Netlify Drop (Fastest — 30 seconds, no Git needed):</strong> Go to <code>app.netlify.com/drop</code> and drag-and-drop this project folder. You immediately get a free live <code>https://...netlify.app</code> link.</li>
+          <li><strong>GitHub Pages (Free forever):</strong> Push this folder to a GitHub repository, open <em>Settings &rarr; Pages</em>, select branch <code>main</code> / <code>master</code> and folder <code>/ (root)</code>, then click Save.</li>
+          <li><strong>Cloudflare Pages / Vercel:</strong> Connect your GitHub repo or upload the folder directly for free global HTTPS hosting.</li>
+        </ol>
+        <p class="muted small">Tip: If you want your data synced across multiple phones/computers, use the <strong>Backup</strong> button to save a JSON file and <strong>Restore</strong> on any device.</p>
+      </div>
+      <div class="modal-actions">
+        <button type="button" id="okHostingModal" class="btn btn-primary">Got it</button>
+      </div>
+    </div>
+  </dialog>
+
+  <script src="app.js"></script>
+</body>
+</html>
